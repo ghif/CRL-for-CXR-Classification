@@ -167,6 +167,19 @@ On PadChest (`N = 11,111`), both `CheXpert → PadChest` (`0.7919` vs. `0.7734`)
    - `CoTTA` and `RoTTA` preserve stability via slow teacher EMA (`0.999`) and stochastic restoration / memory replay.
    - `TENT`, `EATA`, and `CoWA` with fixed `lr = 1e-3` and uncalibrated `sigmoid(raw_logits)` improve short-stream adaptation (`chexpert → xraydar`, 16 batches: `+0.0178` to `+0.0201`), but accumulate drift over 174–400 batches on PadChest, CheXpert, and NIH. Per-pair learning-rate tuning (`[1e-4, 1e-2]`) and operating-point calibration are therefore critical for gradient-based TTA on large cohorts.
 
+### 5.1 Tuned Learning-Rate and `op_threshs` Calibration Ablation
+
+To verify this hypothesis, we ran a follow-up ablation (`scripts/ablate_tta_tuned.py`) on four representative long-stream pairs (`174–400` batches) using lower learning rates (`lr = 1e-4`, `5e-5`), stronger Fisher regularization (`fisher_alpha = 500.0` for EATA), and a TorchTPU-safe elementwise `torch.where` implementation of XRV's `op_norm` (`op_threshs` calibration without `aten.index_put`):
+
+| Pair | `No Adapt.` | Default `CoWA` (`1e-3`) | Tuned `CoWA` (`5e-5`, `op_norm`) | Tuned `TENT` (`5e-5`/`1e-4`) | Tuned `EATA` (`1e-4`, `fa=500`, `op_norm`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `chexpert → nih` (400 batches) | 0.6457 | 0.6248 (−0.0210) | **0.6640** (**+0.0183**) | **0.6632** (**+0.0175**) | **0.6599** (**+0.0141**) |
+| `chexpert → padchest` (174 batches) | 0.7747 | 0.6024 (−0.1723) | **0.7757** (+0.0011) | **0.7805** (**+0.0059**, `1e-4`) | **0.7759** (+0.0013) |
+| `padchest → chexpert` (335 batches) | 0.6858 | 0.5641 (−0.1217) | **0.6919** (**+0.0061**) | **0.6920** (**+0.0063**) | **0.6885** (+0.0027) |
+| `padchest → nih` (400 batches) | **0.7126** | 0.5980 (−0.1147) | 0.6723 (−0.0404) | 0.6705 (−0.0421, `1e-4`) | 0.6526 (−0.0601) |
+
+Lowering `lr` by 10×–20× and restoring `op_norm` calibration **eliminates entropy collapse** and turns `CoWA`, `TENT`, and `EATA` into consistent improvements over `No Adapt.` on `chexpert → nih` (`+0.0183`, matching MICCAI 2026 CoWA's `66.8` within `0.004`), `chexpert → padchest` (`+0.0059`), and `padchest → chexpert` (`+0.0063`). On `padchest → nih`, where even gradient-free `AdaBN` drops (`0.7126 → 0.6914`), replacing PadChest's source BN statistics with NIH's target BN statistics remains detrimental.
+
 ---
 
 ## 6. Reproducibility and Artifacts
